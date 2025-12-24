@@ -14,8 +14,9 @@ import (
 )
 
 type namespaceEnforcer struct {
-	next       http.Handler
-	authorizer *authz.NamespaceAuthorizer
+	next        http.Handler
+	authorizer  *authz.NamespaceAuthorizer
+	adminGroups []string
 }
 
 // EnforceNamespaceAccess blocks k8s API calls to namespaces the user cannot access.
@@ -23,7 +24,11 @@ func EnforceNamespaceAccess(next http.Handler, authorizer *authz.NamespaceAuthor
 	if authorizer == nil {
 		return next
 	}
-	return &namespaceEnforcer{next: next, authorizer: authorizer}
+	return &namespaceEnforcer{
+		next:        next,
+		authorizer:  authorizer,
+		adminGroups: []string{"platform-admin", "system:masters", "cluster-admin"},
+	}
 }
 
 func (e *namespaceEnforcer) ServeHTTP(w http.ResponseWriter, req *http.Request) {
@@ -36,6 +41,11 @@ func (e *namespaceEnforcer) ServeHTTP(w http.ResponseWriter, req *http.Request) 
 	userInfo, err := userFromHeader(req)
 	if err != nil {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	if e.isAdmin(userInfo) {
+		e.next.ServeHTTP(w, req)
 		return
 	}
 
@@ -86,4 +96,19 @@ func userFromHeader(req *http.Request) (user.Info, error) {
 	}
 	token = strings.TrimPrefix(token, "Bearer ")
 	return authutil.ExtractUserFromJWT(token)
+}
+
+func (e *namespaceEnforcer) isAdmin(info user.Info) bool {
+	if info == nil {
+		return false
+	}
+	userGroups := info.GetGroups()
+	for _, g := range userGroups {
+		for _, admin := range e.adminGroups {
+			if g == admin {
+				return true
+			}
+		}
+	}
+	return false
 }
