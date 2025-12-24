@@ -1,0 +1,8 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: placeholder-login
+  labels:
+    app.kubernetes.io/name: console-placeholder
+    app.kubernetes.io/part-of: openfuyao-console
+rules: []
